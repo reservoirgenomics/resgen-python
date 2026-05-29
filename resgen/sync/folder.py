@@ -40,6 +40,16 @@ def get_s3_datasets(s3_path, folder_prefix=""):
     datasets = []
     folders_seen = set()
 
+    # If folder_prefix is specified, create the root folder entry
+    if folder_prefix:
+        folders_seen.add(folder_prefix)
+        datasets.append({
+            "fullpath": folder_prefix,
+            "name": folder_prefix.split("/")[-1] if "/" in folder_prefix else folder_prefix,
+            "is_folder": True,
+            "is_s3": True,
+        })
+
     try:
         # List all objects with the given prefix
         paginator = s3_client.get_paginator("list_objects_v2")
@@ -63,7 +73,7 @@ def get_s3_datasets(s3_path, folder_prefix=""):
                 else:
                     full_path = rel_path
 
-                # Create folder entries for all parent directories
+                # Create folder entries for all parent directories (subdirectories within the mount)
                 path_parts = rel_path.split("/")
                 for i in range(len(path_parts) - 1):
                     folder_rel_path = "/".join(path_parts[:i+1])
