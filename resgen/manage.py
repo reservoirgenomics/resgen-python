@@ -691,7 +691,7 @@ def s3_add(s3_path, directory, folder):
     logger.info(f"Run 'resgen manage sync-datasets {directory}' to sync the mounted data")
 
 
-@s3.command("remove")
+@s3.command("remove", short_help="Remove an S3 mount from the project.")
 @click.argument("folder")
 @click.argument("directory", default=".")
 def s3_remove(folder, directory):
@@ -719,6 +719,20 @@ def s3_remove(folder, directory):
     save_s3_mounts(directory, mounts)
     logger.info(f"Removed S3 mount: {folder}")
     logger.info(f"Run 'resgen manage sync-datasets {directory}' to remove the remote datasets")
+
+
+@s3.command("rm", short_help="Remove an S3 mount from the project.")
+@click.argument("folder")
+@click.argument("directory", default=".")
+def s3_rm(folder, directory):
+    """Remove an S3 mount from the project (alias for 'remove').
+
+    Example:
+        resgen manage s3 rm reference-data
+        resgen manage s3 rm reference-data ~/data/project
+    """
+    # Call the remove function directly
+    s3_remove.callback(folder, directory)
 
 
 @s3.command("list")
