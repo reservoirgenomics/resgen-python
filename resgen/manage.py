@@ -692,13 +692,16 @@ def s3_add(s3_path, directory, folder):
 
 
 @s3.command("remove", short_help="Remove an S3 mount from the project.")
-@click.argument("folder")
+@click.argument("folder_or_path")
 @click.argument("directory", default=".")
-def s3_remove(folder, directory):
+def s3_remove(folder_or_path, directory):
     """Remove an S3 mount from the project.
+
+    You can specify either the folder name or the S3 path.
 
     Example:
         resgen manage s3 remove reference-data
+        resgen manage s3 remove s3://bucket/data
         resgen manage s3 remove reference-data ~/data/project
     """
     from resgen.sync.folder import load_s3_mounts, save_s3_mounts
@@ -708,31 +711,37 @@ def s3_remove(folder, directory):
     # Load existing mounts
     mounts = load_s3_mounts(directory)
 
-    # Find and remove the mount
+    # Try to match by folder name or S3 path
     original_count = len(mounts)
-    mounts = [m for m in mounts if m["folder"] != folder]
+    mounts = [
+        m for m in mounts
+        if m["folder"] != folder_or_path and m["path"].rstrip("/") != folder_or_path.rstrip("/")
+    ]
 
     if len(mounts) == original_count:
-        logger.error(f"No S3 mount found with folder '{folder}'")
+        logger.error(f"No S3 mount found with folder or path '{folder_or_path}'")
         return
 
     save_s3_mounts(directory, mounts)
-    logger.info(f"Removed S3 mount: {folder}")
+    logger.info(f"Removed S3 mount: {folder_or_path}")
     logger.info(f"Run 'resgen manage sync-datasets {directory}' to remove the remote datasets")
 
 
 @s3.command("rm", short_help="Remove an S3 mount from the project.")
-@click.argument("folder")
+@click.argument("folder_or_path")
 @click.argument("directory", default=".")
-def s3_rm(folder, directory):
+def s3_rm(folder_or_path, directory):
     """Remove an S3 mount from the project (alias for 'remove').
+
+    You can specify either the folder name or the S3 path.
 
     Example:
         resgen manage s3 rm reference-data
+        resgen manage s3 rm s3://bucket/data
         resgen manage s3 rm reference-data ~/data/project
     """
     # Call the remove function directly
-    s3_remove.callback(folder, directory)
+    s3_remove.callback(folder_or_path, directory)
 
 
 @s3.command("list")
