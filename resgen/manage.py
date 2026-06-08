@@ -33,13 +33,18 @@ from slugid import nice
 logger = logging.getLogger(__name__)
 
 
-def get_container_runtime():
+def get_container_runtime(runtime=None):
     """Get the container runtime to use (docker or finch).
 
-    Checks the RESGEN_CONTAINER_RUNTIME environment variable first.
-    If not set, auto-detects by checking which binaries are in PATH,
-    preferring docker for backwards compatibility.
+    Checks in this order:
+    1. Explicit runtime parameter (if provided)
+    2. RESGEN_CONTAINER_RUNTIME environment variable
+    3. Auto-detects by checking which binaries are in PATH,
+       preferring docker for backwards compatibility.
     """
+    if runtime:
+        return runtime
+
     runtime = os.environ.get("RESGEN_CONTAINER_RUNTIME")
     if runtime:
         return runtime
@@ -159,6 +164,7 @@ def _start(
     image=DEFAULT_IMAGE,
     foreground=False,
     use_aws_creds=False,
+    runtime=None,
 ):
     """Start a resgen instance in a directory.
 
@@ -189,7 +195,7 @@ def _start(
         license_text = open(license, "r").read()
 
     # Check if AWS credentials are loaded in existing container
-    running_containers = _get_running_containers(image)
+    running_containers = _get_running_containers(image, runtime)
     current_container = next(
         (c for c in running_containers if c["directory"] == directory), None
     )
@@ -204,7 +210,7 @@ def _start(
             try:
                 result = subprocess.run(
                     [
-                        get_container_runtime(),
+                        get_container_runtime(runtime),
                         "exec",
                         current_container["id"],
                         "test",
@@ -302,7 +308,7 @@ def _start(
 
         f.write(compose_text)
 
-    cmd = [get_container_runtime(), "compose"]
+    cmd = [get_container_runtime(runtime), "compose"]
     cmd += ["--project-name", f"rgc-{directory_hash}"]
     cmd += ["-f", compose_file, "up"]
     if not foreground:
@@ -322,7 +328,7 @@ def _start(
     default=None,
     help="The port to execute on (auto-assigned if not specified)",
 )
-@click.option("--platform", default=None)
+@click.option("--platform", default=None, help="Container platform (e.g., linux/amd64, linux/arm64)")
 @click.option("--image", default=DEFAULT_IMAGE)
 @click.option("--foreground", default=False, is_flag=True)
 @click.option(
@@ -331,7 +337,13 @@ def _start(
     is_flag=True,
     help="Mount ~/.aws credentials into container",
 )
-def start(directory, license, port, platform, image, foreground, use_aws_creds):
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
+def start(directory, license, port, platform, image, foreground, use_aws_creds, runtime):
     """Start a resgen instance in a directory.
 
     If there's an existing resgen DB in the directory, it will be used.
@@ -347,17 +359,24 @@ def start(directory, license, port, platform, image, foreground, use_aws_creds):
         image=image,
         foreground=foreground,
         use_aws_creds=use_aws_creds,
+        runtime=runtime,
     )
 
 
 @manage.command()
 @click.argument("directory", default=".")
-def stop(directory):
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
+def stop(directory, runtime):
     """Stop a running instance."""
     compose_file = get_compose_file(directory)
     directory_hash = hashlib.md5(abspath(directory).encode()).hexdigest()[:8]
 
-    run([get_container_runtime(), "compose", "--project-name", f"rgc-{directory_hash}", "-f", compose_file, "down"])
+    run([get_container_runtime(runtime), "compose", "--project-name", f"rgc-{directory_hash}", "-f", compose_file, "down"])
 
 
 @manage.command()
@@ -388,7 +407,13 @@ def logs(directory, service=None):
 @manage.command()
 @click.argument("directory", default=".")
 @click.option("--style", type=click.Choice(["run", "exec"]), default="run")
-def shell(directory, style):
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
+def shell(directory, style, runtime):
     """Open a shell in the Docker container hosting the repo.
 
     The style specifies whether to open a shell in a new container or an
@@ -396,11 +421,11 @@ def shell(directory, style):
     """
     directory_hash = hashlib.md5(abspath(directory).encode()).hexdigest()[:8]
 
-    runtime = get_container_runtime()
+    container_runtime = get_container_runtime(runtime)
     if style == "run":
         run(
             [
-                runtime,
+                container_runtime,
                 "run",
                 "-v",
                 f"{directory}/.resgen/data/:/data",
@@ -410,10 +435,10 @@ def shell(directory, style):
             ]
         )
     else:
-        run([runtime, "exec", "-it", f"rgc-{directory_hash}", "bash"])
+        run([container_runtime, "exec", "-it", f"rgc-{directory_hash}", "bash"])
 
 
-def _create_user(directory, username, password):
+def _create_user(directory, username, password, runtime=None):
     """Create a resgen user."""
     # print("-c", f"\"import django.contrib.auth; django.contrib.auth.models.User.objects.create_user('{username}', password='{password}')\"")
     compose_file = get_compose_file(directory)
@@ -421,7 +446,7 @@ def _create_user(directory, username, password):
 
     run(
         [
-            get_container_runtime(),
+            get_container_runtime(runtime),
             "compose",
             "--project-directory",
             directory,
@@ -441,23 +466,35 @@ def _create_user(directory, username, password):
 
 @manage.command()
 @click.argument("directory", default=".")
-def create_user(directory):
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
+def create_user(directory, runtime):
     """Add a user to a local resgen instance."""
     username = input("Username?\n")
     password = input("Password?\n")
 
-    _create_user(directory, username, password)
+    _create_user(directory, username, password, runtime)
 
 
 @manage.command()
 @click.argument("directory", default=".")
-def create_superuser(directory):
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
+def create_superuser(directory, runtime):
     """Add a user to a local resgen instance."""
     compose_file = get_compose_file(directory)
 
     run(
         [
-            get_container_runtime(),
+            get_container_runtime(runtime),
             "compose",
             "--project-directory",
             directory,
@@ -768,16 +805,29 @@ def s3_list(directory):
         print(f"{mount['folder']:<30} {mount['path']:<60}")
 
 
-def _get_running_containers(image=DEFAULT_IMAGE):
+@s3.command("ls")
+@click.argument("directory", default=".")
+def s3_ls(directory):
+    """List all S3 mounts for the project (alias for 'list').
+
+    Example:
+        resgen manage s3 ls
+        resgen manage s3 ls ~/data/project
+    """
+    # Call the list function directly
+    s3_list.callback(directory)
+
+
+def _get_running_containers(image=DEFAULT_IMAGE, runtime=None):
     """Get running resgen containers data."""
     import subprocess
     import json
 
     try:
-        runtime = get_container_runtime()
+        container_runtime = get_container_runtime(runtime)
         result = subprocess.run(
             [
-                runtime,
+                container_runtime,
                 "ps",
                 "--filter",
                 "name=rgc-",
@@ -797,7 +847,7 @@ def _get_running_containers(image=DEFAULT_IMAGE):
             if line:
                 container = json.loads(line)
                 inspect_result = subprocess.run(
-                    [runtime, "inspect", container["ID"]],
+                    [container_runtime, "inspect", container["ID"]],
                     capture_output=True,
                     text=True,
                     check=True,
@@ -833,9 +883,9 @@ def _get_running_containers(image=DEFAULT_IMAGE):
         return []
 
 
-def _list_containers(image=DEFAULT_IMAGE):
+def _list_containers(image=DEFAULT_IMAGE, runtime=None):
     """Print running resgen containers."""
-    containers = _get_running_containers(image)
+    containers = _get_running_containers(image, runtime)
 
     if not containers:
         print("No running resgen containers found.")
@@ -851,16 +901,28 @@ def _list_containers(image=DEFAULT_IMAGE):
 
 @manage.command()
 @click.option("-i", "--image", default=DEFAULT_IMAGE)
-def list(image):
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
+def list(image, runtime):
     """List running resgen docker containers with their directories and ports."""
-    _list_containers(image)
+    _list_containers(image, runtime)
 
 
 @manage.command()
 @click.option("-i", "--image", default=DEFAULT_IMAGE)
-def ls(image):
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
+def ls(image, runtime):
     """List running resgen docker containers with their directories and ports."""
-    _list_containers(image)
+    _list_containers(image, runtime)
 
 
 @manage.command("open")
@@ -891,23 +953,35 @@ def cli_open(directory):
 
 @manage.command()
 @click.option("-i", "--image", default=DEFAULT_IMAGE)
-def update(image):
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
+def update(image, runtime):
     """Pull the latest resgen image.
 
     Does the same thing as the "pull" command below
     """
-    run([get_container_runtime(), "pull", image])
+    run([get_container_runtime(runtime), "pull", image])
     logger.info(f"Updated image: {image}")
 
 
 @manage.command()
 @click.option("-i", "--image", default=DEFAULT_IMAGE)
-def pull(image):
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
+def pull(image, runtime):
     """Pull the latest resgen image.
 
     Alias of "update"
     """
-    run([get_container_runtime(), "pull", image])
+    run([get_container_runtime(runtime), "pull", image])
     logger.info(f"Updated image: {image}")
 
 
@@ -961,7 +1035,13 @@ def fill_in_filetype_datatype_tracktype(file_path, filetype, datatype, tracktype
 @click.option("-th", "--track-height", default=100)
 @click.option("-t", "--tag", multiple=True, help="Pass in tags")
 @click.option("--image", default=DEFAULT_IMAGE)
-@click.option("--platform", default=None)
+@click.option("--platform", default=None, help="Container platform (e.g., linux/amd64, linux/arm64)")
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
 def view(
     file,
     filetype,
@@ -972,6 +1052,7 @@ def view(
     tag,
     image,
     platform,
+    runtime,
 ):
     """View a dataset."""
     import webbrowser
@@ -999,6 +1080,7 @@ def view(
         foreground=False,
         platform=platform,
         use_aws_creds=is_s3_file,
+        runtime=runtime,
     )
 
     sys.stdout.write("Waiting for server to start...")
@@ -1103,8 +1185,14 @@ def view(
 @click.option("-t", "--tag", multiple=True, help="Pass in tags (e.g. colname:sequence)")
 @click.option("-th", "--track-height", default=100)
 @click.option("--image", default=DEFAULT_IMAGE)
-@click.option("--platform", default=None)
-def pileup(files, reference, tag, track_height, image, platform):
+@click.option("--platform", default=None, help="Container platform (e.g., linux/amd64, linux/arm64)")
+@click.option(
+    "--runtime",
+    type=click.Choice(["docker", "finch"]),
+    default=None,
+    help="Container runtime to use (defaults to RESGEN_CONTAINER_RUNTIME env var or auto-detect)",
+)
+def pileup(files, reference, tag, track_height, image, platform, runtime):
     """Align sequences in one or more CSV files against a reference FASTA and display as a pileup."""
     import math
     import webbrowser
@@ -1181,6 +1269,7 @@ def pileup(files, reference, tag, track_height, image, platform):
         foreground=False,
         platform=platform,
         use_aws_creds=False,
+        runtime=runtime,
     )
 
     sys.stdout.write("Waiting for server to start...")

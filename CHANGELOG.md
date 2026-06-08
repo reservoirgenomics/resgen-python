@@ -1,3 +1,9 @@
+## Unreleased
+
+- Add `--runtime` CLI option to all `resgen manage` commands to explicitly select container runtime (docker or finch)
+- Add help text to `--platform` option with examples (e.g., linux/amd64, linux/arm64)
+- Add `resgen manage s3 ls` as an alias for `resgen manage s3 list`
+
 ## v0.16.0
 
 - **S3 Mount Support**: Add `resgen manage s3 add/remove/list` commands to mount S3 paths as folders within local projects
