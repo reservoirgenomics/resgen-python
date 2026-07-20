@@ -1,5 +1,18 @@
 ## Unreleased
 
+## v0.17.0
+
+- **Remote Sync Support**: Add `--remote` flag to `resgen manage sync-datasets` to sync datasets to resgen.io
+  - New `--remote` flag enables uploading to resgen.io instead of linking to local Docker container
+  - New `--gruser` option to specify the group or user for the project
+  - New `--project-name` option to override the default project name (directory basename)
+  - Preserves full folder structure when syncing remotely
+  - Automatically uploads files and handles index files (.bai, .fai, .tbi)
+  - Works with local directories and S3 paths
+  - Skips local guest license checks when syncing to resgen.io (server enforces its own limits)
+- Fix `resgen manage start` crashing when restarting a container with `--use-aws-creds`: refactored stop logic into internal `_stop()` function that is called correctly during restart
+- Add server readiness check to `resgen manage start`: waits up to 60 seconds for `/api/v1/tilesets/` to return HTTP 200 before returning, ensuring the server is fully operational
+- Add informative log message when `resgen manage start` finds a container already running
 - Add `--runtime` CLI option to all `resgen manage` commands to explicitly select container runtime (docker or finch)
 - Add help text to `--platform` option with examples (e.g., linux/amd64, linux/arm64)
 - Add `resgen manage s3 ls` as an alias for `resgen manage s3 list`

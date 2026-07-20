@@ -27,6 +27,8 @@ from resgen.utils import (
 
 import shutil
 import sys
+import time
+import requests
 
 from slugid import nice
 
@@ -238,9 +240,10 @@ def _start(
                     needs_restart = True
 
         if needs_restart:
-            stop(directory)
+            _stop(directory, runtime)
             current_container = None
         else:
+            logger.info("Container already running on http://localhost:%d", current_container["port"])
             return current_container["port"]
 
     # Auto-assign port if not provided
@@ -315,6 +318,30 @@ def _start(
         cmd += ["-d"]
     run(cmd)
 
+    # Wait for server to become responsive
+    if not foreground:
+        sys.stdout.write("Waiting for server to start...")
+        sys.stdout.flush()
+        for i in range(60):
+            try:
+                response = requests.get(
+                    f"http://localhost:{port}/api/v1/tilesets/",
+                    timeout=2,
+                )
+                if response.status_code == 200:
+                    sys.stdout.write(" ready!\n")
+                    sys.stdout.flush()
+                    break
+            except Exception:
+                pass
+            sys.stdout.write(".")
+            sys.stdout.flush()
+            time.sleep(1)
+        else:
+            sys.stdout.write(" timeout\n")
+            sys.stdout.flush()
+            logger.warning("Server did not become ready within 60 seconds")
+
     logger.info("Started local resgen on http://localhost:%d", port)
     return port
 
@@ -363,6 +390,14 @@ def start(directory, license, port, platform, image, foreground, use_aws_creds, 
     )
 
 
+def _stop(directory, runtime=None):
+    """Stop a running instance."""
+    compose_file = get_compose_file(directory)
+    directory_hash = hashlib.md5(abspath(directory).encode()).hexdigest()[:8]
+
+    run([get_container_runtime(runtime), "compose", "--project-name", f"rgc-{directory_hash}", "-f", compose_file, "down"])
+
+
 @manage.command()
 @click.argument("directory", default=".")
 @click.option(
@@ -373,10 +408,7 @@ def start(directory, license, port, platform, image, foreground, use_aws_creds, 
 )
 def stop(directory, runtime):
     """Stop a running instance."""
-    compose_file = get_compose_file(directory)
-    directory_hash = hashlib.md5(abspath(directory).encode()).hexdigest()[:8]
-
-    run([get_container_runtime(runtime), "compose", "--project-name", f"rgc-{directory_hash}", "-f", compose_file, "down"])
+    _stop(directory, runtime)
 
 
 @manage.command()
@@ -561,64 +593,96 @@ def _get_directory_url(directory, image=DEFAULT_IMAGE):
     return f"http://localhost:{container['port']}"
 
 
-def _sync_datasets(directory, image=DEFAULT_IMAGE):
+def _sync_datasets(directory, image=DEFAULT_IMAGE, remote=False, project_name=None, gruser=None):
     """Make sure all the datasets in the directory are represented in the
     resgen project. The resgen project will be named after the directory's
     basename.
 
     If directory starts with s3://, syncs directly from S3 without local files.
+    If remote=True, syncs to resgen.io instead of a local Docker container.
     """
     # Check if this is an S3 path
     is_s3_path = directory.startswith("s3://")
 
-    if is_s3_path:
-        # For S3 paths, use the last component as project name
-        path_parts = directory.rstrip("/").split("/")
-        project_name = path_parts[-1] if len(path_parts) > 1 else path_parts[0]
-        # For S3, we need to find a running container in current directory
-        working_dir = op.abspath(".")
-        host = _get_directory_url(working_dir, image=image)
-        if not host:
-            logger.error(
-                f"No running resgen container found for current directory: {working_dir}. "
-                "Start a container first with 'resgen manage start'"
-            )
-            return
-    else:
-        directory = op.abspath(directory)
-        project_name = op.basename(directory)
-        host = _get_directory_url(directory, image=image)
+    if remote:
+        # Remote mode: sync to resgen.io
+        if is_s3_path:
+            # For S3 paths, use the last component as project name
+            path_parts = directory.rstrip("/").split("/")
+            default_project_name = path_parts[-1] if len(path_parts) > 1 else path_parts[0]
+            working_dir = op.abspath(".")
+        else:
+            directory = op.abspath(directory)
+            default_project_name = op.basename(directory)
+            working_dir = directory
 
-        if not host:
-            logger.error(f"No running resgen container found for directory: {directory}")
-            return
+        # Use provided project name or default
+        project_name = project_name or default_project_name
 
-    user = "local"
-    password = "local"
-
-    import time
-    import requests as _requests
-
-    for _ in range(60):
+        # Connect to resgen.io
         try:
-            if _requests.get(f"{host}/api/v1/tilesets/", timeout=2).status_code == 200:
-                break
-        except Exception:
-            pass
-        time.sleep(1)
+            rgc = rg.connect()
+        except rg.UnknownConnectionException:
+            logger.error("Unable to login, please check your username and password")
+            return
+
+        link = False  # Upload files when syncing remotely
     else:
-        logger.error("Server at %s did not become ready in time", host)
-        return
+        # Local mode: sync to Docker container
+        if is_s3_path:
+            # For S3 paths, use the last component as project name
+            path_parts = directory.rstrip("/").split("/")
+            default_project_name = path_parts[-1] if len(path_parts) > 1 else path_parts[0]
+            # For S3, we need to find a running container in current directory
+            working_dir = op.abspath(".")
+            host = _get_directory_url(working_dir, image=image)
+            if not host:
+                logger.error(
+                    f"No running resgen container found for current directory: {working_dir}. "
+                    "Start a container first with 'resgen manage start'"
+                )
+                return
+        else:
+            directory = op.abspath(directory)
+            default_project_name = op.basename(directory)
+            working_dir = directory
+            host = _get_directory_url(directory, image=image)
 
-    try:
-        rgc = rg.connect(
-            username=user, password=password, host=host, auth_provider="local"
-        )
-    except rg.UnknownConnectionException:
-        logger.error("Unable to login, please check your username and password")
-        return
+            if not host:
+                logger.error(f"No running resgen container found for directory: {directory}")
+                return
 
-    project = rgc.find_or_create_project(project_name)
+        # Use provided project name or default
+        project_name = project_name or default_project_name
+
+        user = "local"
+        password = "local"
+
+        import time
+        import requests as _requests
+
+        for _ in range(60):
+            try:
+                if _requests.get(f"{host}/api/v1/tilesets/", timeout=2).status_code == 200:
+                    break
+            except Exception:
+                pass
+            time.sleep(1)
+        else:
+            logger.error("Server at %s did not become ready in time", host)
+            return
+
+        try:
+            rgc = rg.connect(
+                username=user, password=password, host=host, auth_provider="local"
+            )
+        except rg.UnknownConnectionException:
+            logger.error("Unable to login, please check your username and password")
+            return
+
+        link = True  # Link files when syncing locally
+
+    project = rgc.find_or_create_project(project_name, group=gruser)
 
     # Get datasets based on whether this is S3 or local
     if is_s3_path:
@@ -646,7 +710,10 @@ def _sync_datasets(directory, image=DEFAULT_IMAGE):
 
     # For S3 paths, use current directory for license check
     license_check_dir = working_dir if is_s3_path else directory
-    can_sync_datasets(license_check_dir, len(local_datasets))
+
+    # Skip license check for remote mode (resgen.io enforces its own limits)
+    if not remote:
+        can_sync_datasets(license_check_dir, len(local_datasets))
 
     try:
         add_and_update_local_datasets(
@@ -654,7 +721,7 @@ def _sync_datasets(directory, image=DEFAULT_IMAGE):
             local_datasets,
             remote_datasets,
             base_directory=directory,
-            link=True,
+            link=link,
         )
         remove_stale_remote_datasets(project, local_datasets, remote_datasets)
     except ResgenError as re:
@@ -664,8 +731,25 @@ def _sync_datasets(directory, image=DEFAULT_IMAGE):
 @manage.command()
 @click.argument("directory", default=".")
 @click.option("-i", "--image", default=DEFAULT_IMAGE)
-def sync_datasets(directory, image):
-    _sync_datasets(directory, image=image)
+@click.option("--remote", is_flag=True, help="Sync to remote resgen.io instead of local Docker container")
+@click.option("--project-name", default=None, help="Project name (defaults to directory basename)")
+@click.option("--gruser", default=None, help="Group or user for the project")
+def sync_datasets(directory, image, remote, project_name, gruser):
+    """Sync datasets to a local Docker container or remote resgen.io instance.
+
+    By default, syncs to a local Docker container. Use --remote to sync to resgen.io.
+
+    Examples:
+        # Sync to local Docker container
+        resgen manage sync-datasets ~/data/project
+
+        # Sync to resgen.io
+        resgen manage sync-datasets ~/data/project --remote --gruser myusername
+
+        # Sync with custom project name
+        resgen manage sync-datasets ~/data/project --remote --project-name "My Project"
+    """
+    _sync_datasets(directory, image=image, remote=remote, project_name=project_name, gruser=gruser)
 
 
 @manage.group()
