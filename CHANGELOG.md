@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **a3m multiple sequence alignment support**: `resgen manage view` now recognizes `.a3m` files and prompts whether to display them as a pileup or a sequence logo, translating the choice into the appropriate `datatype:reads` or `datatype:sequence_logo` tags
+  - Registers the `a3m` filetype (extension `.a3m`) with `sequence_logo` and `reads` datatypes
+  - Adds the `sequence-logo` track type and its default position/datatype mappings
+
 ## v0.17.0
 
 - **Remote Sync Support**: Add `--remote` flag to `resgen manage sync-datasets` to sync datasets to resgen.io

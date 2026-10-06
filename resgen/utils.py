@@ -29,6 +29,7 @@ _track_default_position = {
     "pileup": "top",
     "horizontal-sequence": "top",
     "horizontal-chromosome-labels": "top",
+    "sequence-logo": "top",
 }
 
 
@@ -44,6 +45,7 @@ datatype_default_track = {
     "vector": "horizontal-bar",
     "multivec": "horizontal-multivec",
     "reads": "pileup",
+    "sequence_logo": "sequence-logo",
 }
 
 
@@ -158,6 +160,11 @@ FILETYPES = {
         "description": "CSV format",
         "extensions": [".csv"],
         "datatypes": ["reads", "sequence_logo"],
+    },
+    "a3m": {
+        "description": "a3m multiple sequence alignment",
+        "extensions": [".a3m"],
+        "datatypes": ["sequence_logo", "reads"],
     },
     "gff": {
         "description": "GFF format",

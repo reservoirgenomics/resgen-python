@@ -1153,6 +1153,18 @@ def view(
         directory = op.dirname(file_path)
     logger.info(f"Directory {directory}")
 
+    # a3m files can be rendered either as a pileup (reads aligned against the
+    # query sequence) or as a sequence logo. Prompt for the display mode when
+    # the datatype wasn't passed explicitly, then translate it into the tags
+    # resgen uses (datatype:reads vs datatype:sequence_logo).
+    if (filetype == "a3m" or file_path.lower().endswith(".a3m")) and not datatype:
+        choice = click.prompt(
+            "View a3m as [p]ileup or [s]equence logo?",
+            type=click.Choice(["p", "s"], case_sensitive=False),
+            default="s",
+        )
+        datatype = "reads" if choice.lower() == "p" else "sequence_logo"
+
     filetype, datatype, tracktype = fill_in_filetype_datatype_tracktype(
         file_path, filetype, datatype, tracktype
     )
