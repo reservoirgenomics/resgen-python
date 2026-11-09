@@ -97,6 +97,8 @@ services:
       - CELERY_BROKER=rabbitmq:5672
       - RESGEN_LOCAL_JWT_AUTH=True
       - RESGEN_LOCAL_UPLOADS=True
+      - RESGEN_LOCAL_DIRECTORY={local_directory}
+      - RESGEN_LOCAL_PORT={port}
       - SITE_URL=localhost:{port}
       - RESGEN_LICENSE_JWT={resgen_license_jwt}
     container_name: "rgc-{name}"
@@ -297,6 +299,8 @@ def _start(
             data_directory=data_directory,
             tmp_directory=tmp_directory,
             media_directory=media_directory,
+            # The host directory being served, so the UI can say which one it is.
+            local_directory=directory,
             port=port,
             uid=os.getuid(),
             gid=os.getgid(),
