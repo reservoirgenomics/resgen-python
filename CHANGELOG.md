@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Syncing a directory (`resgen manage sync-datasets`, and the desktop app each
+  time it opens a folder) keeps folders added with "Add S3 Folder" and their
+  datasets. They aren't in the directory, so sync deleted them as stale.
+  Folders from `resgen manage s3` mounts are still removed when unmounted
 - `resgen manage start` tells the server which directory and port it serves
   (`RESGEN_LOCAL_DIRECTORY`, `RESGEN_LOCAL_PORT`), so the UI can name the instance
 - **a3m multiple sequence alignment support**: `resgen manage view` now recognizes `.a3m` files and prompts whether to display them as a pileup or a sequence logo, translating the choice into the appropriate `datatype:reads` or `datatype:sequence_logo` tags

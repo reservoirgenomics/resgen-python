@@ -210,6 +210,17 @@ def get_local_datasets(directory):
     return local_datasets
 
 
+def is_s3_folder(ds):
+    """Whether a dataset is a folder added from S3 in the UI ("Add S3 Folder").
+
+    Those folders keep their s3:// URI as their datafile. Folders that syncing
+    creates (including those of `resgen manage s3` mounts) keep their name there.
+    """
+    data = getattr(ds, "data", None) or {}
+    datafile = getattr(ds, "datafile", None) or ""
+    return bool(data.get("is_folder")) and datafile.startswith("s3://")
+
+
 def get_remote_datasets(project):
     """Get all remote datasets for the project.
 
@@ -230,11 +241,13 @@ def get_remote_datasets(project):
             "name": ds.name,
             "fullname": ds.name,
             "index_filepath": ds.indexfile,
+            "in_s3_folder": is_s3_folder(ds),
         }
 
         while ds.containing_folder:
             ds1 = ds_by_uid[ds.containing_folder]
             filename = op.join(ds1.name, filename)
+            ds_json["in_s3_folder"] = ds_json["in_s3_folder"] or is_s3_folder(ds1)
 
             ds = ds1
 
@@ -246,10 +259,16 @@ def get_remote_datasets(project):
 
 def remove_stale_remote_datasets(project, local_datasets, remote_datasets):
     """Remove any remote datasets which are not reflected in the local
-    datasets."""
+    datasets.
+
+    Folders added from S3 in the UI, and everything in them, are kept: they
+    were never in the local directory.
+    """
     local_fullpath = dict([(d["fullpath"], d) for d in local_datasets])
 
     for remote_fullpath, ds in remote_datasets.items():
+        if ds.get("in_s3_folder"):
+            continue
         if remote_fullpath not in local_fullpath:
             logger.info("Removing stale remote dataset: %s", remote_fullpath)
             project.delete_dataset(ds["uuid"])
