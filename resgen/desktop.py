@@ -21,19 +21,18 @@ import click
 import requests
 import yaml
 
+from . import __version__
+
 APP_NAME = "Resgen.app"
-# Where releases are published. Set once hosting is chosen; until then pass --url
-# or set RESGEN_DESKTOP_URL. The app's own update URL (RESGEN_UPDATE_URL when it is
-# packaged) must point at the same folder.
-DEFAULT_RELEASES_URL = None
+# Where releases are published (resgen-desktop-prototype's publish.sh). The app checks
+# the same folder for updates. --url or RESGEN_DESKTOP_URL installs from another one.
+DEFAULT_RELEASES_URL = "https://downloads.resgen.io/desktop/"
+# Names this client in the download logs, to tell installs from crawlers and scanners.
+HEADERS = {"User-Agent": f"resgen-python/{__version__} (desktop install)"}
 
 
 def releases_url(url):
     url = url or os.environ.get("RESGEN_DESKTOP_URL") or DEFAULT_RELEASES_URL
-    if not url:
-        raise click.ClickException(
-            "No release URL is configured. Pass --url or set RESGEN_DESKTOP_URL."
-        )
     parsed = urlparse(url)
     if parsed.scheme != "https" and parsed.hostname not in ("127.0.0.1", "localhost"):
         raise click.ClickException(f"Release URL must use https: {url}")
@@ -67,7 +66,7 @@ def installed_version(app):
 
 
 def latest_release(base):
-    response = requests.get(urljoin(base, "latest-mac.yml"), timeout=30)
+    response = requests.get(urljoin(base, "latest-mac.yml"), headers=HEADERS, timeout=30)
     response.raise_for_status()
     info = yaml.safe_load(response.text)
     zips = [f for f in info.get("files", []) if f["url"].endswith(".zip")]
@@ -78,7 +77,7 @@ def latest_release(base):
 
 def download(url, size, sha512, dest):
     digest = hashlib.sha512()
-    with requests.get(url, stream=True, timeout=60) as response:
+    with requests.get(url, headers=HEADERS, stream=True, timeout=60) as response:
         response.raise_for_status()
         with open(dest, "wb") as f, click.progressbar(
             length=size, label="Downloading", show_pos=False
@@ -138,13 +137,20 @@ def install_app(url, dest, force, require_installed):
     click.echo(f"{action} {version} in {dest}.")
 
 
+def install_or_explain(url, dest, force, require_installed):
+    try:
+        install_app(url, dest, force, require_installed)
+    except requests.RequestException as error:
+        raise click.ClickException(f"Could not download the release: {error}")
+
+
 @click.group()
 def desktop():
     """Install and update the Resgen desktop app (macOS)."""
 
 
 url_option = click.option(
-    "--url", default=None, help="Release folder holding latest-mac.yml (or RESGEN_DESKTOP_URL)"
+    "--url", default=None, help="Release folder holding latest-mac.yml (default RESGEN_DESKTOP_URL, else downloads.resgen.io)"
 )
 dest_option = click.option(
     "--dest", default=None, help="Folder to install into (default /Applications or ~/Applications)"
@@ -157,7 +163,7 @@ dest_option = click.option(
 @click.option("--force", is_flag=True, help="Reinstall even if this version is installed")
 def install(url, dest, force):
     """Install the latest Resgen desktop app, or update it."""
-    install_app(url, dest, force, require_installed=False)
+    install_or_explain(url, dest, force, require_installed=False)
 
 
 @desktop.command()
@@ -165,4 +171,4 @@ def install(url, dest, force):
 @dest_option
 def update(url, dest):
     """Update an installed Resgen desktop app to the latest version."""
-    install_app(url, dest, force=False, require_installed=True)
+    install_or_explain(url, dest, force=False, require_installed=True)

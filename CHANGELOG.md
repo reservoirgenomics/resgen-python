@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Add `resgen desktop install` and `resgen desktop update`, which install the Resgen desktop app on an Apple Silicon Mac, or update it, from its release folder (`--url` or `RESGEN_DESKTOP_URL` until a default is set). They check the download's size and SHA-512, refuse while the app is running, and work from an Intel Python under Rosetta. An app installed this way isn't quarantined, so the unsigned app opens without a Gatekeeper warning
+- Add `resgen desktop install` and `resgen desktop update`, which install the Resgen desktop app on an Apple Silicon Mac, or update it, from https://downloads.resgen.io/desktop/ (`--url` or `RESGEN_DESKTOP_URL` for another folder). Downloads identify themselves as `resgen-python/<version> (desktop install)`, and an unreachable server gives a one-line error. They check the download's size and SHA-512, refuse while the app is running, and work from an Intel Python under Rosetta. An app installed this way isn't quarantined, so the unsigned app opens without a Gatekeeper warning
 - Syncing a directory (`resgen manage sync-datasets`, and the desktop app each
   time it opens a folder) keeps folders added with "Add S3 Folder" and their
   datasets. They aren't in the directory, so sync deleted them as stale.
