@@ -1,5 +1,7 @@
 ## Unreleased
 
+## v0.19.0
+
 - Add `resgen desktop install` and `resgen desktop update`, which install the Resgen desktop app on an Apple Silicon Mac, or update it, from https://downloads.resgen.io/desktop/ (`--url` or `RESGEN_DESKTOP_URL` for another folder). Downloads identify themselves as `resgen-python/<version> (desktop install)`, and an unreachable server gives a one-line error. They check the download's size and SHA-512, refuse while the app is running, and work from an Intel Python under Rosetta. An app installed this way isn't quarantined, so the unsigned app opens without a Gatekeeper warning
 - Syncing a directory (`resgen manage sync-datasets`, and the desktop app each
   time it opens a folder) keeps folders added with "Add S3 Folder" and their
@@ -7,6 +9,8 @@
   Folders from `resgen manage s3` mounts are still removed when unmounted
 - `resgen manage start` tells the server which directory and port it serves
   (`RESGEN_LOCAL_DIRECTORY`, `RESGEN_LOCAL_PORT`), so the UI can name the instance
+## v0.18.0
+
 - **a3m multiple sequence alignment support**: `resgen manage view` now recognizes `.a3m` files and prompts whether to display them as a pileup or a sequence logo, translating the choice into the appropriate `datatype:reads` or `datatype:sequence_logo` tags
   - Registers the `a3m` filetype (extension `.a3m`) with `sequence_logo` and `reads` datatypes
   - Adds the `sequence-logo` track type and its default position/datatype mappings

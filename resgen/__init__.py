@@ -34,7 +34,7 @@ from resgen.exceptions import ResgenError
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-__version__ = "0.18.0"
+__version__ = "0.19.0"
 
 RESGEN_HOST = "https://resgen.io"
 RESGEN_BUCKET = "resgen"
