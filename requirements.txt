@@ -6,3 +6,4 @@ slugid==2.0.0
 higlass-python>=1.3.3
 python-dotenv==0.12.0
 PyYAML>=5.4.1
+cryptography
